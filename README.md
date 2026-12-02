@@ -217,3 +217,7 @@ AutoNormalizer/
 ## License
 
 No license has been specified yet. Until a license is added, the repository should be treated as “all rights reserved” by default.
+
+
+### Application branding
+The frontend header uses the AutoNormalizer database-and-verification mark in `frontend_demo/assets/autonormalizer-mark.svg`. A full wordmark is also provided as `frontend_demo/assets/autonormalizer-logo.svg`. The mark replaces the former letter badge and follows the application's indigo-to-cyan accent palette.

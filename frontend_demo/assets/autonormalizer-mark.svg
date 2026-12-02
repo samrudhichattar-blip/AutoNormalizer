@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-labelledby="title">
+<title id="title">AutoNormalizer database verification mark</title>
+<defs>
+  <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#7658ff"/>
+    <stop offset="1" stop-color="#20c5d4"/>
+  </linearGradient>
+  <linearGradient id="top" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#7658ff"/>
+    <stop offset="1" stop-color="#20c5d4"/>
+  </linearGradient>
+</defs>
+<!-- Database cylinder -->
+<path d="M8 20 C8 9 20 4 35 4 C50 4 62 9 62 20 L62 68 C62 79 50 84 35 84 C20 84 8 79 8 68 Z"
+      fill="#132746" stroke="#8fa4ff" stroke-width="3"/>
+<ellipse cx="35" cy="20" rx="27" ry="12" fill="#1b3158" stroke="#b8c7ff" stroke-width="3"/>
+<path d="M9 40 C20 51 50 51 61 40 M9 59 C20 70 50 70 61 59"
+      fill="none" stroke="#dce7ff" stroke-width="4" stroke-linecap="round"/>
+<!-- Table overlay -->
+<rect x="34" y="39" width="56" height="49" rx="7" fill="#0b1629" stroke="#aabaff" stroke-width="3.5"/>
+<path d="M36 47 Q36 42 41 42 H83 Q88 42 88 47 V54 H36 Z" fill="url(#top)"/>
+<path d="M53 42 V86 M71 42 V86 M36 56 H88 M36 69 H88 M36 81 H88"
+      fill="none" stroke="#e9f1ff" stroke-width="2.5"/>
+<!-- Verification badge -->
+<circle cx="78" cy="78" r="16" fill="#20c5d4" stroke="#0b1629" stroke-width="3"/>
+<path d="M70 78 L76 84 L87 71" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
