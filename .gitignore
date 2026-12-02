@@ -1,8 +1,3 @@
-# Auto detect text files and perform LF normalization
-* text=auto
-
-
-# Python
 .venv/
 venv/
 __pycache__/
@@ -10,31 +5,19 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-
-# Frontend dependencies and build output
+.coverage
+htmlcov/
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
 node_modules/
 dist/
 build/
-
-# Environment secrets
-.env
-.env.*
-!.env.example
-
-# Editor and OS files
+# Local editor / OS files
 .vscode/
+.idea/
 .DS_Store
 Thumbs.db
-
-# Local databases and generated files
-*.db
-*.sqlite3
-*.pyc
-__pycache__/
-.pytest_cache/
-.venv/
-venv/
-node_modules/
-.env
-.env.*
-!.env.example

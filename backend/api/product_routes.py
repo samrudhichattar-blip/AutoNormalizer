@@ -115,8 +115,8 @@ def delete_workspace(wid:int,authorization:Optional[str]=Header(None)):
     if not cur.rowcount: raise HTTPException(404,"Workspace not found.")
     return {"deleted":True}
 @router.post("/import/xlsx")
-def import_xlsx(x:Xlsx,authorization:Optional[str]=Header(None)):
-    uid_from(authorization)
+def import_xlsx(x:Xlsx):
+    # Local demo import: workbook is parsed in memory and is not stored on the server.
     try: import openpyxl
     except ImportError: raise HTTPException(501,"Install openpyxl to import XLSX files.")
     try:
@@ -146,8 +146,8 @@ def connect(cfg):
         return pymysql.connect(host=cfg.host,port=cfg.port or 3306,database=cfg.database,user=cfg.username,password=cfg.password,connect_timeout=5,read_timeout=5,write_timeout=5,ssl={"ssl":{}} if cfg.ssl else None)
     raise HTTPException(400,"Engine must be postgresql or mysql.")
 @router.post("/db/test")
-def db_test(x:DBConfig,authorization:Optional[str]=Header(None)):
-    uid_from(authorization)
+def db_test(x:DBConfig):
+    # Connection details are used only for this request and are never persisted.
     try:
         c=connect(x); cur=c.cursor(); cur.execute("SELECT version()" if x.engine=="postgresql" else "SELECT VERSION()"); version=cur.fetchone()[0]; c.close()
         return {"connected":True,"engine":x.engine,"version":str(version)}
@@ -155,8 +155,8 @@ def db_test(x:DBConfig,authorization:Optional[str]=Header(None)):
     except HTTPException: raise
     except Exception as e: raise HTTPException(400,"Connection failed: "+str(e)[:180])
 @router.post("/db/query")
-def db_query(payload:dict,authorization:Optional[str]=Header(None)):
-    uid_from(authorization); x=DBConfig(**payload.get("connection",{})); sql=str(payload.get("sql","")).strip()
+def db_query(payload:dict):
+    x=DBConfig(**payload.get("connection",{})); sql=str(payload.get("sql","")).strip()
     if not re.match(r"(?is)^select\b",sql) or ";" in sql.rstrip(";") or "--" in sql or "/*" in sql:
         raise HTTPException(400,"Only one plain SELECT statement is allowed.")
     try:
@@ -169,24 +169,217 @@ def db_query(payload:dict,authorization:Optional[str]=Header(None)):
     except HTTPException: raise
     except Exception as e: raise HTTPException(400,"Query failed: "+str(e)[:180])
 @router.post("/copilot")
-def copilot(x:Copilot,authorization:Optional[str]=Header(None)):
-    uid_from(authorization); q=x.question.strip()
-    if not q or len(q)>2000: raise HTTPException(400,"Question must be 1–2000 characters.")
-    answer=[]; actions=[]
+def copilot(x:Copilot):
+    """Dataset-aware, read-only schema copilot.
+
+    The deterministic engine is the source of truth. Optional LLM wording is
+    layered on top of those findings; normalization never depends on the LLM.
+    """
+    q = x.question.strip()
+    if not q or len(q) > 2000:
+        raise HTTPException(400, "Question must be 1–2000 characters.")
+
+    answer = []
+    actions = []
+    findings = {}
+    csv_rows = []
+    columns = []
+
     if x.csv_text:
         try:
-            reader=csv.DictReader(io.StringIO(x.csv_text)); cols=reader.fieldnames or []; rows=list(reader)
-            nulls=sum(not (r.get(k) or "").strip() for r in rows for k in cols)
-            dupes=len(rows)-len({tuple(r.get(k,"") for k in cols) for r in rows})
-            answer.append(f"Dataset profile: {len(rows)} rows, {len(cols)} columns, {nulls} empty cells, {dupes} duplicate rows.")
-            if nulls: actions.append({"type":"review_missing_values","label":"Review missing values","validated":True,"requires_confirmation":True})
-            if dupes: actions.append({"type":"review_duplicates","label":"Review duplicate rows","validated":True,"requires_confirmation":True})
-        except Exception: answer.append("CSV could not be parsed. Check its header and quoting.")
-    ql=q.lower()
-    if any(k in ql for k in ("normaliz","3nf","bcnf","dependency","candidate key")):
-        answer.append("Validate discovered dependencies against business rules before normalizing. Run the deterministic engine, then inspect candidate keys, lossless reconstruction and dependency preservation.")
-        actions.append({"type":"run_normalization","label":"Run normalization analysis","validated":True,"requires_confirmation":True})
-    if any(k in ql for k in ("sql","database","postgres","mysql","query")):
-        answer.append("Test a least-privilege connection first. Database query endpoint is restricted to SELECT; schema-changing SQL is not executed by this copilot.")
-    if not answer: answer.append("I can review data quality, functional dependencies, normalization, ER/SQL output, and database safety. Ask about a dataset or a result for a grounded recommendation.")
-    return {"source":"validated-rules","answer":" ".join(answer),"actions":actions,"note":"Suggestions only. No DDL or data-changing SQL is executed automatically."}
+            reader = csv.DictReader(io.StringIO(x.csv_text))
+            columns = [str(c).strip() for c in (reader.fieldnames or [])]
+            if len(columns) < 2 or len(columns) != len(set(columns)):
+                raise ValueError("CSV needs at least two unique column names.")
+            csv_rows = [
+                {c: (row.get(c) or "").strip() for c in columns}
+                for row in reader
+            ]
+            if not csv_rows:
+                raise ValueError("CSV has no data rows.")
+            nulls = sum(not row[c] for row in csv_rows for c in columns)
+            duplicates = len(csv_rows) - len({tuple(row[c] for c in columns) for row in csv_rows})
+            findings["dataset"] = {
+                "rows": len(csv_rows), "columns": columns,
+                "empty_cells": nulls, "duplicate_rows": duplicates,
+            }
+            answer.append(
+                f"Dataset: {len(csv_rows)} rows, {len(columns)} columns, "
+                f"{nulls} empty cells, {duplicates} duplicate rows."
+            )
+            if nulls:
+                actions.append({"type": "review_missing_values", "label": "Review missing values",
+                                "validated": True, "requires_confirmation": True})
+            if duplicates:
+                actions.append({"type": "review_duplicates", "label": "Review duplicate rows",
+                                "validated": True, "requires_confirmation": True})
+        except Exception as exc:
+            raise HTTPException(400, "CSV could not be analyzed: " + str(exc)[:180])
+
+    # Read the exact FDs selected/entered in the Rules step. Never invent rules
+    # from coincidental sample patterns and silently treat them as business facts.
+    selected_fds = x.context.get("selectedDependencies", []) if isinstance(x.context, dict) else []
+    if not isinstance(selected_fds, list):
+        selected_fds = []
+    valid_fds = []
+    rejected_fds = []
+    if columns:
+        from backend.engine.fd_engine import FD
+        for item in selected_fds:
+            try:
+                lhs = list(dict.fromkeys(item["lhs"]))
+                rhs = list(dict.fromkeys(item["rhs"]))
+                if (not lhs or not rhs or
+                    not (set(lhs) | set(rhs)) <= set(columns) or
+                    set(lhs) & set(rhs)):
+                    raise ValueError()
+                valid_fds.append(FD(lhs, rhs))
+            except (KeyError, TypeError, ValueError):
+                rejected_fds.append(item)
+
+    if columns and valid_fds:
+        from backend.engine.whatif import analyze as analyze_schema
+        from backend.engine.fd_engine import (
+            second_nf_decompose, synthesize_3nf, is_lossless,
+            is_dependency_preserving, fmt
+        )
+        from backend.engine.data_tools import fd_check, verify_reconstruction
+
+        schema = analyze_schema(columns, valid_fds, include_decompositions=False)
+        findings["schema"] = schema
+        key_text = " or ".join("{" + ", ".join(k) + "}" for k in schema["candidate_keys"]) or "not determined"
+        answer.append("Functional dependencies selected in Rules: " +
+                      "; ".join(f"{fmt(l)} → {fmt(r)}" for l, r in valid_fds) + ".")
+        answer.append("Candidate key(s) under these dependencies: " + key_text + ".")
+        answer.append("Detected highest normal form under the selected dependencies: " +
+                      schema["normal_form"] + ".")
+
+        if schema["violations"]:
+            answer.append("Normal-form violations found by the engine:")
+            for v in schema["violations"]:
+                answer.append(
+                    f"• {v['fd']}: {v['type']}. This violates {v['breaks']}."
+                )
+        else:
+            answer.append(
+                "The engine found no 2NF/3NF/BCNF violation under the selected dependencies."
+            )
+
+        fd_evidence = []
+        for lhs, rhs in valid_fds:
+            for attr in sorted(rhs):
+                ev = fd_check(csv_rows, lhs, [attr]) if csv_rows else {"holds": None}
+                fd_evidence.append({
+                    "lhs": sorted(lhs), "rhs": [attr],
+                    "holds_in_uploaded_rows": ev.get("holds"),
+                    "conflicting_groups": ev.get("violating_groups", 0),
+                    "examples": ev.get("examples", []),
+                })
+        findings["fd_evidence"] = fd_evidence
+
+        # Provide real decompositions from the same deterministic engine.
+        decompositions = {}
+        for label, builder in (
+            ("2NF", second_nf_decompose),
+            ("3NF", synthesize_3nf),
+        ):
+            steps = []
+            relations = builder(columns, valid_fds, steps)
+            preserved, lost = is_dependency_preserving(relations, valid_fds)
+            proof = {
+                "relations": [sorted(r) for r in relations],
+                "steps": steps,
+                "lossless_by_chase": is_lossless(columns, relations, valid_fds),
+                "dependency_preserving": preserved,
+                "lost_dependencies": [f"{fmt(l)} → {fmt(r)}" for l, r in lost],
+            }
+            if csv_rows:
+                proof["data_reconstruction"] = verify_reconstruction(csv_rows, relations)
+            decompositions[label] = proof
+        findings["decompositions"] = decompositions
+
+        ql = q.lower()
+        if "2nf" in ql or "second normal" in ql:
+            d = decompositions["2NF"]
+            answer.append("2NF decomposition suggested by the engine: " +
+                          "; ".join("R(" + ", ".join(r) + ")" for r in d["relations"]) + ".")
+            answer.extend("• " + step for step in d["steps"])
+        if "3nf" in ql or "third normal" in ql or "transitive" in ql or "normaliz" in ql:
+            d = decompositions["3NF"]
+            answer.append("3NF synthesis suggested by the engine: " +
+                          "; ".join("R(" + ", ".join(r) + ")" for r in d["relations"]) + ".")
+            answer.extend("• " + step for step in d["steps"])
+        for label, d in decompositions.items():
+            answer.append(
+                f"{label} checks: lossless join = {'yes' if d['lossless_by_chase'] else 'no'}; "
+                f"dependency preserving = {'yes' if d['dependency_preserving'] else 'no'}."
+            )
+        if any(not item["holds_in_uploaded_rows"] for item in fd_evidence):
+            answer.append(
+                "Warning: at least one selected FD conflicts with the uploaded rows. "
+                "Review the examples and confirm whether the rule is intended before normalizing."
+            )
+        answer.append(
+            "Important: FDs are business rules. The uploaded rows can contradict a rule, "
+            "but a finite sample cannot prove that a rule is universally true."
+        )
+        actions.append({"type": "review_dependencies", "label": "Review selected functional dependencies",
+                        "validated": True, "requires_confirmation": True})
+    elif columns:
+        answer.append(
+            "No functional dependencies are selected in the Rules step yet. "
+            "I can profile the CSV, but I cannot reliably decide 2NF or 3NF without the business-rule FDs."
+        )
+        answer.append(
+            "Go to Rules, select or add dependencies, then ask again. "
+            "Data-pattern suggestions are evidence from this sample, not proof of business rules."
+        )
+        from backend.engine.data_tools import discover_fds
+        observed = discover_fds(csv_rows, columns, max_lhs=2) if csv_rows else []
+        findings["observed_sample_dependencies"] = observed[:20]
+        if observed:
+            answer.append("Potential dependencies observed in this sample (review before selecting): " +
+                          "; ".join(
+                              "{" + ", ".join(f["lhs"]) + "} → " + ", ".join(f["rhs"])
+                              for f in observed[:10]
+                          ) + ".")
+
+    if rejected_fds:
+        findings["rejected_dependencies"] = len(rejected_fds)
+        answer.append(f"{len(rejected_fds)} malformed or unknown selected dependency/dependencies were ignored.")
+
+    if not answer:
+        answer.append(
+            "Upload a CSV and select functional dependencies in Rules. I can then explain "
+            "candidate keys, normal-form violations, decompositions and verification results."
+        )
+
+    grounded = "\n".join(answer)
+    # Optional language generation only. It receives engine findings and cannot
+    # change the analysis or execute DDL.
+    try:
+        from backend.ai.llm_client import get_client
+        client = get_client()
+        generated = client.complete(
+            "You are AutoNormalizer's DBMS tutor. Explain only the supplied deterministic "
+            "engine findings. Never invent FDs, keys, violations or decomposition results. "
+            "Mention uncertainty when business rules are not confirmed. Do not claim to run SQL.",
+            "Student question: " + q + "\nVerified engine findings:\n" + grounded
+            + "\nStructured findings: " + json.dumps(findings, default=list)[:10000],
+            max_tokens=1000,
+        ).strip()
+        if generated:
+            return {
+                "source": "llm", "answer": generated, "findings": findings,
+                "actions": actions,
+                "note": "Optional AI wording over deterministic findings. Normalization and verification run without AI; no DDL is executed."
+            }
+    except Exception:
+        pass
+
+    return {
+        "source": "offline-guide", "answer": grounded, "findings": findings,
+        "actions": actions,
+        "note": "Offline, dataset-aware explanation from the deterministic engine. No API key required; no DDL or data-changing SQL is executed."
+    }
+

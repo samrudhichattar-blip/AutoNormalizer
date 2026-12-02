@@ -11,7 +11,7 @@ def rel_str(r): return "R(" + ", ".join(sorted(r)) + ")"
 def _rels(rs): return sorted(rel_str(r) for r in rs)
 
 
-def analyze(attrs, fds):
+def analyze(attrs, fds, include_decompositions=True, decomposition_targets=("3NF", "BCNF")):
     attrs, fds = frozenset(attrs), [FD(l, r) for l, r in fds]
     keys = candidate_keys(attrs, fds)
     prime = set().union(*keys) if keys else set()
@@ -24,14 +24,26 @@ def analyze(attrs, fds):
         elif any(l < k for k in keys): kind, breaks = "partial dependency (depends on only part of a candidate key)", "2NF"
         else: kind, breaks = "transitive dependency (non-key attribute determines another non-key attribute)", "3NF"
         violations.append({"fd": fd_str((l, r)), "lhs": sorted(l), "rhs": sorted(r), "type": kind, "breaks": breaks})
-    s3, sb = [], []
-    d3, db = synthesize_3nf(attrs, fds, s3), bcnf_decompose(attrs, fds, sb)
-    props = lambda d: {"lossless": is_lossless(attrs, d, fds), "dependency_preserving": is_dependency_preserving(d, fds)[0],
-                       "lost_dependencies": [fd_str(x) for x in is_dependency_preserving(d, fds)[1]]}
-    return {"attributes": sorted(attrs), "candidate_keys": sorted(sorted(k) for k in keys), "prime_attributes": sorted(prime),
-            "minimal_cover": sorted(fd_str(f) for f in cover), "normal_form": highest_normal_form(attrs, fds), "violations": violations,
-            "decomposition_3nf": {"relations": [sorted(r) for r in sorted(d3, key=sorted)], "steps": s3, **props(d3)},
-            "decomposition_bcnf": {"relations": [sorted(r) for r in sorted(db, key=sorted)], "steps": sb, **props(db)}}
+    result = {"attributes": sorted(attrs), "candidate_keys": sorted(sorted(k) for k in keys),
+              "prime_attributes": sorted(prime), "minimal_cover": sorted(fd_str(f) for f in cover),
+              "normal_form": highest_normal_form(attrs, fds), "violations": violations}
+    if include_decompositions:
+        targets = set(decomposition_targets)
+        def props(decomposition):
+            preserved, lost = is_dependency_preserving(decomposition, fds)
+            return {"lossless": is_lossless(attrs, decomposition, fds),
+                    "dependency_preserving": preserved, "lost_dependencies": [fd_str(x) for x in lost]}
+        if "3NF" in targets:
+            steps = []
+            d3 = synthesize_3nf(attrs, fds, steps)
+            result["decomposition_3nf"] = {
+                "relations": [sorted(r) for r in sorted(d3, key=sorted)], "steps": steps, **props(d3)}
+        if "BCNF" in targets:
+            steps = []
+            db = bcnf_decompose(attrs, fds, steps)
+            result["decomposition_bcnf"] = {
+                "relations": [sorted(r) for r in sorted(db, key=sorted)], "steps": steps, **props(db)}
+    return result
 
 
 def apply_changes(attrs, fds, changes):

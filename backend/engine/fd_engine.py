@@ -4,6 +4,7 @@ FDs are tuples (lhs: frozenset, rhs: frozenset). Every function can return a
 `steps` list so the UI can show "why" for each calculation.
 """
 from itertools import combinations
+from functools import lru_cache
 
 def FD(lhs, rhs):
     return (frozenset(lhs), frozenset(rhs))
@@ -73,15 +74,31 @@ def minimal_cover(fds, steps=None):
 def is_superkey(x, attrs, fds):
     return closure(x, fds) >= set(attrs)
 
-def project_fds(attrs, fds):
-    """FDs that hold on a sub-relation (exponential, fine for <= ~12 attributes)."""
-    attrs = sorted(attrs); out = []
+@lru_cache(maxsize=4096)
+def _project_fds_cached(attrs_tuple, fds_tuple):
+    attrs = list(attrs_tuple)
+    fds = [(frozenset(lhs), frozenset(rhs)) for lhs, rhs in fds_tuple]
+    attr_set = set(attrs)
+    out = []
     for k in range(1, len(attrs)):
         for combo in combinations(attrs, k):
-            x = frozenset(combo)
-            rhs = (closure(x, fds) & set(attrs)) - x
-            if rhs: out.append((x, frozenset(rhs)))
-    return minimal_cover(out) if out else []
+            lhs = frozenset(combo)
+            rhs = (closure(lhs, fds) & attr_set) - lhs
+            if rhs:
+                out.append((lhs, frozenset(rhs)))
+    result = minimal_cover(out) if out else []
+    return tuple((tuple(sorted(lhs)), tuple(sorted(rhs))) for lhs, rhs in result)
+
+
+def project_fds(attrs, fds):
+    """Return the exact FD projection, cached for repeated checks on the same schema."""
+    attrs_tuple = tuple(sorted(set(attrs)))
+    fds_tuple = tuple(sorted(
+        (tuple(sorted(set(lhs))), tuple(sorted(set(rhs))))
+        for lhs, rhs in fds
+    ))
+    return [(frozenset(lhs), frozenset(rhs))
+            for lhs, rhs in _project_fds_cached(attrs_tuple, fds_tuple)]
 
 def bcnf_violations(attrs, fds):
     return [(l, r) for l, r in project_fds(attrs, fds)
@@ -106,10 +123,28 @@ def is_2nf(attrs, fds):
     return True
 
 def highest_normal_form(attrs, fds):
-    if is_bcnf(attrs, fds): return "BCNF"
-    if is_3nf(attrs, fds): return "3NF"
-    if is_2nf(attrs, fds): return "2NF"
-    return "1NF"
+    """Determine the highest NF while projecting dependencies only once."""
+    attrs = frozenset(attrs)
+    projected = project_fds(attrs, fds)
+    keys = candidate_keys(attrs, projected)
+    prime = set().union(*keys) if keys else set()
+
+    bcnf = all(r <= l or is_superkey(l, attrs, projected) for l, r in projected)
+    if bcnf:
+        return "BCNF"
+
+    third = all(
+        r <= l or is_superkey(l, attrs, projected) or (r - l) <= prime
+        for l, r in projected
+    )
+    if third:
+        return "3NF"
+
+    for lhs, rhs in projected:
+        nonprime = (set(rhs) - set(lhs)) - prime
+        if nonprime and any(set(lhs) < set(key) for key in keys):
+            return "1NF"
+    return "2NF"
 
 # ---------- 5. 3NF synthesis (Bernstein) ----------
 def synthesize_3nf(attrs, fds, steps=None):
@@ -182,3 +217,45 @@ def is_dependency_preserving(decomposition, fds):
                     z |= add; changed = True
         if not r <= z: lost.append((l, r))
     return (len(lost) == 0, lost)
+
+
+# ---------- 5. 2NF decomposition ----------
+def second_nf_decompose(attrs, fds, steps=None):
+    """Lossless decomposition removing partial dependencies on candidate keys.
+    This is a pedagogical 2NF decomposition; dependency preservation is audited separately.
+    """
+    todo, result = [frozenset(attrs)], []
+    while todo:
+        rel = todo.pop()
+        pf = project_fds(rel, fds)
+        keys = candidate_keys(rel, pf)
+        prime = set().union(*keys) if keys else set()
+        violation = None
+        for lhs, rhs in pf:
+            nonprime = set(rhs) - set(lhs) - prime
+            if not nonprime:
+                continue
+            for key in keys:
+                if set(lhs) < set(key):
+                    attrs_rhs = frozenset(nonprime)
+                    if attrs_rhs:
+                        violation = (frozenset(lhs), attrs_rhs, frozenset(key))
+                        break
+            if violation:
+                break
+        if not violation:
+            result.append(rel)
+            continue
+        lhs, rhs, key = violation
+        r1 = frozenset(set(lhs) | set(rhs))
+        r2 = frozenset(set(rel) - set(rhs))
+        if r1 == rel or r2 == rel or not r1 or not r2:
+            result.append(rel)
+            continue
+        if steps is not None:
+            steps.append(
+                f"Partial dependency {fmt(lhs)} -> {fmt(rhs)} uses only part of candidate key {fmt(key)}. "
+                f"Split into R({fmt(r1)}) and R({fmt(r2)})."
+            )
+        todo.extend([r1, r2])
+    return sorted(set(result), key=lambda r: sorted(r))

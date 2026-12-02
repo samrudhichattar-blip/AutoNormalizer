@@ -47,9 +47,8 @@
 
 
   /* Dedicated authentication gate: workspace is inaccessible until sign-in */
-  body:not(.authenticated) main{display:none!important}
   #authGate{display:none;min-height:100dvh;padding:28px;align-items:center;justify-content:center;background:radial-gradient(ellipse at 15% 10%,rgba(93,73,255,.24),transparent 42%),radial-gradient(ellipse at 95% 5%,rgba(22,190,210,.16),transparent 36%),#080d1a;color:#edf3ff}
-  body:not(.authenticated) #authGate{display:flex}
+  body:not(.authenticated) #authGate{display:none}
   .auth-shell{width:min(100%,980px);min-height:560px;display:grid;grid-template-columns:1.05fr .95fr;border:1px solid #263653;border-radius:26px;overflow:hidden;background:#0d1729;box-shadow:0 28px 90px #0008}
   .auth-brand{padding:48px;background:linear-gradient(145deg,#141f3c,#0b1323);display:flex;flex-direction:column;justify-content:space-between}
   .auth-brand h1{font-size:clamp(30px,4vw,48px);margin:22px 0 12px}.auth-brand p{color:#a8badb;max-width:400px}
@@ -62,50 +61,66 @@
   .nav{display:flex;position:sticky;bottom:0;z-index:5;background:#0b1323;border-top:1px solid #263653;padding:12px 26px;margin:0;}
   @media(max-width:760px){#authGate{padding:12px}.auth-shell{grid-template-columns:1fr;min-height:0}.auth-brand{padding:24px}.auth-brand p{display:none}.auth-form{padding:24px}.auth-brand h1{font-size:30px}.nav{padding:10px 14px}}
 
+
+  .feature-panel{background:linear-gradient(145deg,#111f36,#0c1729);border:1px solid #2a3d60;border-radius:16px;padding:14px 16px;margin:14px 0;box-shadow:0 10px 30px #0002}
+  .feature-panel summary{cursor:pointer;color:#dbe5ff;font-weight:700}
+  .rule-chip{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1px solid #33486d;background:#172541;border-radius:10px;padding:7px 10px;margin:8px 0;color:#dce6ff}
+  .rule-chip button{margin:0;padding:5px 10px;font-size:12px}
+  .page>h2{margin-bottom:8px}.page>.lead{max-width:850px}
+  .metric{border-color:#344a70;background:linear-gradient(145deg,#172847,#101b30)}
+  .metric strong{font-size:26px}
+  .section-head{margin-bottom:12px}
+  input[type=text]{min-width:150px}
+  @media(max-width:760px){.workspace-tools input{width:100%}.rule-chip{align-items:flex-start}}
+
+#copilotAnswer{white-space:pre-wrap;line-height:1.55;margin-top:10px;padding:10px;border-radius:10px;background:rgba(255,255,255,.035)}
 </style>
 </head>
 <body>
-<section id="authGate" aria-label="Sign in to AutoNormalizer">
-  <div class="auth-shell">
-    <div class="auth-brand"><div><div class="brandmark">A</div><h1>AutoNormalizer</h1><p>Database engineering workspace. Import your data, discover dependencies, normalize schemas, and review SQL—all in one guided flow.</p></div><div class="auth-foot">Private workspace · Sign in to continue to your projects</div></div>
-    <div class="auth-form"><h2 id="gateTitle">Welcome back</h2><p class="lead" id="gateSubtitle">Sign in or create an account to open your workspace.</p>
-      <label for="gateEmail">Email address</label><input id="gateEmail" type="email" autocomplete="username" placeholder="you@example.com" required>
-      <label for="gatePassword">Password</label><input id="gatePassword" type="password" autocomplete="current-password" placeholder="Enter your password" required>
-      <div class="auth-actions"><button onclick="gateAuth('login')">Sign in</button><button class="sec" onclick="gateAuth('signup')">Create account</button></div>
-      <div id="gateStatus" role="status"></div><div class="auth-foot">Your database workspace will open only after successful sign-in.</div>
-    </div>
-  </div>
-</section>
+
 <main>
-  <header class="topbar"><div class="brand"><div class="brandmark">A</div><div><h1>AutoNormalizer</h1><div class="sub">DATABASE INTELLIGENCE STUDIO · Deterministic DB design, AI-assisted explanations</div></div></div><div class="statusbar"><span class="live-dot"></span> Local workspace <span>·</span> Source data stays in this session</div><div class="workspace-tools"><button class="sec" onclick="openAccount()">Account / Sign in</button><button class="sec" onclick="clearWorkspace()">Clear workspace</button></div></header>
+  <header class="topbar"><div class="brand"><div class="brandmark">A</div><div><h1>AutoNormalizer</h1><div class="sub">DATABASE INTELLIGENCE STUDIO · Deterministic DB design, AI-assisted explanations</div></div></div><div class="statusbar"><span class="live-dot"></span> Local workspace <span>·</span> Source data stays in this session</div><div class="workspace-tools"><button class="sec" onclick="openAccount()">Save project / Account</button><button class="sec" onclick="clearWorkspace()">Clear workspace</button></div></header>
   <section id="accountPanel" class="account-panel" style="display:none">
     <div class="section-head"><div><h2>Account &amp; saved workspaces</h2><p class="lead">Create an account or sign in to save projects on this computer.</p></div><button class="sec" onclick="closeAccount()">Close</button></div>
-    <div class="row"><div style="display:none"><input id="authEmail" type="email"><input id="authPassword" type="password"><p id="authStatus" class="muted">Signed in</p></div>
-    <div><h3>Persistent projects</h3><input id="workspaceName" type="text" placeholder="Workspace name"><button onclick="saveWorkspace()">Save current project</button><button class="sec" onclick="loadWorkspaces()">Refresh list</button><div id="workspaceList" class="muted">Sign in to see saved workspaces.</div></div></div>
+    <div class="row"><div><h3>Optional account</h3><p class="muted">You can use normalization without signing in. Sign in only if you want to import Excel files or save projects.</p><input id="authEmail" type="email" placeholder="Email address"><input id="authPassword" type="password" placeholder="Password"><div class="workspace-tools"><button onclick="authAction('login')">Sign in</button><button class="sec" onclick="authAction('signup')">Create account</button><button class="sec" onclick="signOut()">Sign out</button></div><p id="authStatus" class="muted">Not signed in</p></div>
+    <div><h3>Saved projects</h3><input id="workspaceName" type="text" placeholder="Workspace name"><button onclick="saveWorkspace()">Save current project</button><button class="sec" onclick="loadWorkspaces()">Refresh list</button><div id="workspaceList" class="muted">Sign in to see saved workspaces.</div></div></div>
   </section>
   <nav id="steps" aria-label="Workspace navigation"></nav>
   <div class="card">
     <!-- 1 -->
     <div class="page" id="p1">
-      <div class="section-head"><div><h2>Data workspace</h2><p class="lead">Import a real dataset, inspect its shape, then generate a verified relational design.</p></div><div class="workspace-tools"><button onclick="analyzeFromWorkspace()">Profile data &amp; detect rules →</button><button class="sec" onclick="previewData()">Preview rows</button></div></div>
+      <div class="section-head"><div><h2>Data workspace</h2><p class="lead">Start with a CSV file or sample. We’ll guide you through the database design.</p></div><div class="workspace-tools"><button onclick="analyzeFromWorkspace()">Profile data &amp; detect rules →</button><button class="sec" onclick="previewData()">Preview rows</button></div></div>
       <div class="metric-strip"><div class="metric"><strong id="metricRows">—</strong><span>Rows detected</span></div><div class="metric"><strong id="metricCols">—</strong><span>Columns detected</span></div><div class="metric"><strong id="metricNulls">—</strong><span>Empty cells</span></div><div class="metric"><strong id="metricDupes">—</strong><span>Duplicate rows</span></div></div>
       <textarea id="csv" placeholder="Paste CSV here (first row = column names)"></textarea><div id="dataPreview"></div>
       <div><label for="file" class="muted">Import CSV or Excel workbook (.xlsx)</label><br><input type="file" id="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><span id="importStatus" class="muted"></span></div>
       <div>
         <button class="sec" onclick="sample('enrol')">Sample: enrollments</button>
         <button class="sec" onclick="sample('ctb')">Sample: course / teacher / book</button>
-        <label class="muted" style="margin-left:8px"><input type="checkbox" id="useAi" checked> use AI (falls back to templates if no API key)</label>
+        <button class="sec" onclick="sample('oneNF'); $('nf1Columns').value='PhoneNumbers'; $('target').value='1NF'; toggle1nfOptions();">Sample: 1NF repeating phones</button>
+        <label class="muted" style="margin-left:8px"><input type="checkbox" id="useAi" checked> Use optional AI explanations (CSV profiling always runs locally)</label>
       </div>
     </div>
 
     <!-- 2 -->
     <div class="page" id="p2">
-      <div class="section-head"><div><h2>Dependency explorer</h2><p class="lead">Review suggested functional dependencies and select the business rules that should always hold.</p></div><button onclick="normalizeNow()">Normalize schema →</button></div><div id="sum" class="lead"></div>
+      <div class="section-head"><div><h2>Dependency explorer</h2><p class="lead">Review detected rules, add your own, then choose the design level.</p></div><button onclick="normalizeNow()">Normalize schema →</button></div><div id="sum" class="lead"></div>
       <table id="fdTable"></table>
-      <div class="muted" style="margin-top:6px">Tick only the rules that are real business rules. Data can show that a rule <i>holds</i> in these rows; you decide whether it must hold always.</div>
+      <div class="muted" style="margin-top:6px">Select the rules that match your real-world data. You can also add your own rules below.</div>
+      <details class="feature-panel" open><summary><b>+ Add a functional dependency</b></summary>
+        <div class="workspace-tools" style="margin-top:10px"><input id="fdLhs" type="text" placeholder="Left side e.g. student_id" aria-label="FD left side"><span>→</span><input id="fdRhs" type="text" placeholder="Right side e.g. student_name" aria-label="FD right side"><button class="sec" onclick="addManualFD()">Add rule</button></div>
+        <div class="muted">Use comma-separated column names for composite rules. Example: student_id, course_id → grade.</div><div id="manualFdList"></div>
+      </details>
       <h3>Which columns identify a row? (the key)</h3><div id="keys"></div>
-      <h3>Decompose to</h3>
-      <label><select id="target"><option>3NF</option><option>BCNF</option></select></label>
+      <h3>Normalization level</h3>
+      <label><select id="target" onchange="toggle1nfOptions()"><option>1NF</option><option>2NF</option><option selected>3NF</option><option>BCNF</option></select>
+       <div class="muted">4NF is handled in its own step because it requires multivalued dependencies (MVDs), not only functional dependencies.</div></label>
+      <div id="nf1Options" class="feature-panel" style="display:none;margin-top:12px">
+        <b>1NF · Split repeating values</b>
+        <p class="muted">For cells like "98765|87654", enter the column name below. The app creates one row per value.</p>
+        <label>Repeating-value column(s)</label><input id="nf1Columns" list="nf1ColumnOptions" placeholder="Choose or type exact column name"><datalist id="nf1ColumnOptions"></datalist>
+        <div id="nf1ColumnHint" class="muted">Detected columns will appear here. Column names are matched ignoring spaces, underscores and case.</div>
+        <label>Value separator</label><input id="nf1Delimiter" value="|" maxlength="5" style="max-width:90px">
+      </div>
     </div>
 
     <!-- 3 -->
@@ -113,6 +128,7 @@
       <h2>Normalization results</h2><div id="summary" class="lead"></div>
       <div class="row"><div><h3>Violations found</h3><div id="viol"></div></div><div><h3>New tables</h3><div id="tables"></div></div></div>
       <h3>Proof on your actual data</h3><div id="recon"></div>
+      <div id="nf1Result" class="feature-panel" style="display:none"><h3>1NF · Before and after</h3><div id="nf1Summary"></div><div id="nf1Table"></div><button class="sec" onclick="download1NF()">Download 1NF CSV</button></div>
     </div>
 
     <!-- 4 -->
@@ -142,11 +158,16 @@
 
     <!-- 6 -->
     <div class="page" id="p6">
-      <h2>4NF analysis · Multivalued dependencies</h2>
-      <div id="mvdNone" class="lead">No multivalued dependency was found in your data, so there is nothing to split for 4NF. Try the sample "course / teacher / book".</div>
-      <div id="mvdBox" style="display:none"><p class="lead">These hold in your data and are not plain FDs. Untick any that are not real rules.</p>
-        <div id="mvdList"></div><button id="btn4nf" onclick="run4nf()">Decompose to 4NF</button></div>
-      <div id="r4nf"></div>
+      <h2>4NF · Advanced multi-value rules</h2>
+       <p class="lead">Run the regular 1NF–BCNF workflow first. Then use 4NF when your data has independent multi-valued facts (MVDs). Add or confirm an MVD below; this step is separate by design.</p>
+      <p class="lead">Some columns can have multiple independent values for the same record. Review suggestions or add the rule yourself.</p>
+      <div id="mvdNone" class="muted">No likely multi-value rule was detected. You can still add one manually.</div>
+      <div id="mvdBox" style="display:none"><div id="mvdList"></div></div>
+      <details class="feature-panel" open><summary><b>+ Add a multivalued dependency</b></summary>
+        <div class="workspace-tools" style="margin-top:10px"><input id="mvdLhs" type="text" placeholder="Left side e.g. course" aria-label="MVD left side"><span>↠</span><input id="mvdRhs" type="text" placeholder="Multi-value side e.g. teacher" aria-label="MVD right side"><button class="sec" onclick="addManualMVD()">Add rule</button></div>
+        <div class="muted">Example: course ↠ teacher. Use comma-separated columns for composite rules.</div><div id="manualMvdList"></div>
+      </details>
+      <button id="btn4nf" onclick="run4nf()">Generate 4NF tables</button><div id="r4nf"></div>
     </div>
 
     <!-- 7 -->
@@ -158,19 +179,31 @@
       <div id="wiChanges" class="muted"></div><button onclick="runWhatIf()">Run what-if</button><div id="wiOut"></div>
     </div>
 
+    <!-- 8: independent verification -->
+    <div class="page" id="p8">
+      <h2>Independent verification lab</h2>
+      <p class="lead">Audit the decomposition separately from the normalizer. Edit the relation list if you want to test your own design.</p>
+      <label>Relations (JSON array of attribute arrays)</label>
+      <details class="feature-panel"><summary>Advanced · Edit table groups manually</summary><textarea id="verifyRelations" rows="4" placeholder='[["sid","sname"],["sid","cid","grade"],["cid","cname"]]'></textarea></details>
+      <div class="workspace-tools"><button onclick="runVerification()">Check my design</button><button class="sec" onclick="runAnomalyAudit()">Check data risks</button></div>
+      <div id="verifyOutput"></div><div id="anomalyOutput"></div>
+      <h3>Verification history (this browser only)</h3><div id="verifyHistory" class="muted"></div>
+    </div>
+
     <div id="err" class="bad"></div>
-    <div class="page" id="p8"><div style="max-width:900px;margin:8vh auto;text-align:center"><div class="brandmark" style="margin:0 auto 20px;width:64px;height:64px;font-size:30px">✓</div><h2 style="font-size:clamp(30px,4vw,48px)">Thank you for using AutoNormalizer</h2><p class="lead" style="font-size:16px">Your schema. Your rules. Verified transformations.</p><p class="muted">Review the generated SQL and reconstruction checks before using it in production. Keep database credentials private and use least-privilege accounts.</p><button onclick="show(1)">Back to workspace</button><button class="sec" onclick="openAccount()">Save project</button></div></div>
+    <div class="page" id="p9"><div style="max-width:900px;margin:8vh auto;text-align:center"><div class="brandmark" style="margin:0 auto 20px;width:64px;height:64px;font-size:30px">✓</div><h2 style="font-size:clamp(30px,4vw,48px)">Thank you for using AutoNormalizer</h2><p class="lead" style="font-size:16px">Your schema. Your rules. Verified transformations.</p><p class="muted">Review the generated SQL and reconstruction checks before using it in production. Keep database credentials private and use least-privilege accounts.</p><button onclick="show(1)">Back to workspace</button><button class="sec" onclick="openAccount()">Save project</button></div></div>
     <div class="nav"><button class="sec" id="btnBack" onclick="back()">&larr; Back</button><span id="stepLabel" class="muted"></span><button id="btnNext" onclick="nextClick()">Next</button></div>
   </div>
 </main>
 
 <script>
-const STEPS = ["Data Workspace", "Dependencies", "Normalization", "ER & SQL", "AI Copilot", "4NF Analysis", "What-if Lab", "Thank you"];
+const STEPS = ["Upload", "Rules", "Normalize", "Schema & SQL", "AI Helper", "4NF", "What-if", "Verify", "Finish"];
 const SAMPLES = {
   enrol: "sid,sname,cid,cname,grade\n101,Rahul,C01,DBMS,A\n101,Rahul,C02,Java,B\n102,Priya,C01,DBMS,A\n103,Amit,C02,Java,C\n103,Amit,C01,DBMS,B\n102,Priya,C02,Java,A\n104,Neha,C01,DBMS,A\n104,Neha,C02,Java,B",
+  oneNF: "StudentID,StudentName,PhoneNumbers\nS01,Aditi,9876500011|9876500012\nS02,Rahul,9876500021\nS03,Sana,9876500031|9876500032|9876500033",
   ctb: "course,teacher,book\nDBMS,Rao,Silberschatz\nDBMS,Rao,Elmasri\nDBMS,Iyer,Silberschatz\nDBMS,Iyer,Elmasri\nOS,Shah,Silberschatz\nOS,Shah,Galvin\nOS,Iyer,Silberschatz\nOS,Iyer,Galvin\nAI,Nair,Russell\nAI,Rao,Russell"
 };
-let step = 1, reached = 1, lastExport = null, cols = [], cands = [], keyCands = [], currentFds = [], whatChanges = [], mvdCands = [], mermaidN = 0;
+let step = 1, reached = 1, lastExport = null, cols = [], cands = [], keyCands = [], currentFds = [], manualFds = [], manualMvds = [], whatChanges = [], mvdCands = [], mermaidN = 0;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fdText = f => f.lhs.join(", ") + " \u2192 " + f.rhs.join(", ");
@@ -179,42 +212,82 @@ const fdText = f => f.lhs.join(", ") + " \u2192 " + f.rhs.join(", ");
 $("steps").innerHTML = STEPS.map((label, i) => `<button class="pill" id="pill${i + 1}" onclick="go(${i + 1})">${esc(label)}</button>`).join("");
 function show(n) {
   step = n;
+  const next=$("btnNext");
+  if(next) next.textContent = n===2 ? "Normalize →" : n===1 ? "Next →" : n===9 ? "Start again" : "Next →";
   document.querySelectorAll(".page").forEach((p, i) => p.classList.toggle("active", i + 1 === n));
   STEPS.forEach((_, i) => { const b = $("pill" + (i + 1)); b.classList.toggle("on", i + 1 === n); b.classList.toggle("done", i + 1 < n && reached >= i + 1); b.disabled = false; });
   $("err").textContent = ""; const active = document.querySelector(".page.active"); if (active) active.scrollTop = 0;
 }
+
+
+
+function suggest1nfColumns(){
+  const list=$("nf1ColumnOptions"), hint=$("nf1ColumnHint");
+  if(!list || !cols.length) return;
+  list.innerHTML=cols.map(c=>`<option value="${esc(c)}"></option>`).join("");
+  const delimiter=$("nf1Delimiter")?.value || "|";
+  const raw=$("csv").value;
+  const rows=parseCsvPreview(raw);
+  const headers=rows[0]||[];
+  const repeated=headers.filter((name,i)=>rows.slice(1).some(row=>String(row[i]||"").includes(delimiter)));
+  if(repeated.length && !$("nf1Columns").value.trim()) $("nf1Columns").value=repeated.join(", ");
+  hint.textContent=repeated.length
+    ? "Detected repeating values in: "+repeated.join(", ")+". These have been prefilled; you can edit."
+    : "No repeated values detected automatically. Choose the column containing delimiter-separated values.";
+}
+
+function toggle1nfOptions(){
+  const el=$("nf1Options");
+  if(el) el.style.display=$("target").value==="1NF"?"block":"none";
+  if($("target").value==="1NF") suggest1nfColumns();
+}
+function download1NF(){
+  if(!window.last1nfCsv){$("err").textContent="Run 1NF first.";return;}
+  const blob=new Blob([window.last1nfCsv],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="1nf_atomic_data.csv";a.click();URL.revokeObjectURL(a.href);
+}
+
 function go(n) {
   if (n > reached + 1) { $("err").textContent = "Complete the current step and use Next to continue."; return; }
   show(n);
 }
 function back() { show(Math.max(1, step - 1)); }
-async function nextClick() { if (step === 1) { if (await profile()) { reached = Math.max(reached, 2); show(2); } } else if (step === 2) { if (await analyze()) { reached = 7; show(3); } } else show(step >= 8 ? 1 : step + 1); }
+async function nextClick() { if (step === 1) { if (await profile()) { reached = Math.max(reached, 2); show(2); } } else if (step === 2) { if (await analyze()) { reached = 8; show(3); } } else show(step >= 9 ? 1 : step + 1); }
 async function analyzeFromWorkspace() { if (await profile()) { reached = Math.max(reached, 2); show(2); } }
-async function normalizeNow() { if (await analyze()) { reached = 7; show(3); } }
+async function normalizeNow() { if (await analyze()) { reached = 8; show(3); } }
 function clearWorkspace() {
-  $("csv").value = ""; $("file").value = ""; cols = []; cands = []; keyCands = []; currentFds = []; whatChanges = []; lastExport = null; reached = 1;
-  ["sum","fdTable","keys","summary","viol","tables","recon","er","ddl","exMain","exSteps","exViva","mvdList","r4nf","wiFds","wiOut","wiChanges","dataPreview"].forEach(id => { if ($(id)) $(id).innerHTML = ""; });
+  $("csv").value = ""; $("file").value = ""; cols = []; cands = []; keyCands = []; currentFds = []; manualFds = []; manualMvds = []; whatChanges = []; lastExport = null; reached = 1;
+  ["sum","fdTable","keys","summary","viol","tables","recon","er","ddl","exMain","exSteps","exViva","mvdList","r4nf","wiFds","wiOut","wiChanges","dataPreview","verifyOutput","anomalyOutput"].forEach(id => { if ($(id)) $(id).innerHTML = ""; });
   ["metricRows","metricCols","metricNulls","metricDupes"].forEach(id => { if ($(id)) $(id).textContent = "—"; }); show(1);
 }
 
 /* ---------- server calls ---------- */
 async function call(path, body, btn) {
-  $("err").textContent = ""; if (btn) btn.disabled = true;
+  $("err").textContent = "";
+  const oldLabel = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = path === "/analyze" ? "Normalizing…" : path === "/profile" ? "Profiling data…" : "Loading…"; }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120000);
   try {
-    const r = await fetch("/plus" + path, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)});
+    const r = await fetch("/plus" + path, {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body), signal: controller.signal});
     const j = await r.json();
     if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : (j.detail && j.detail.message) || r.statusText);
     return j;
-  } catch (e) { $("err").textContent = "Error: " + e.message; throw e; }
-  finally { if (btn) btn.disabled = false; }
+  } catch (e) {
+    const message = e.name === "AbortError" ? "Normalization is taking longer than 2 minutes. Try a smaller dataset or fewer functional dependencies." : e.message;
+    $("err").textContent = "Error: " + message;
+    throw new Error(message);
+  } finally {
+    clearTimeout(timeout);
+    if (btn) { btn.disabled = false; btn.textContent = oldLabel || (step === 2 ? "Normalize →" : "Next →"); }
+  }
 }
 function sample(k) { $("csv").value = SAMPLES[k]; previewData(); }
 $("file").addEventListener("change", async e => {
   const f=e.target.files[0]; if(!f) return;
   if(f.name.toLowerCase().endsWith(".xlsx")) {
-    const token=localStorage.getItem("an_token"); if(!token){$("importStatus").textContent=" Sign in to import XLSX."; return;}
     const b64=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(",")[1]);r.onerror=reject;r.readAsDataURL(f);});
-    try { const r=await fetch("/api/import/xlsx",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+token},body:JSON.stringify({content_base64:b64})}); const j=await r.json(); if(!r.ok) throw Error(j.detail||"Import failed"); $("csv").value=j.csv_text; $("importStatus").textContent=` Imported ${j.row_count} rows from ${j.sheet}.`; previewData(); } catch(err){$("importStatus").textContent=" "+err.message;}
+    try { const r=await fetch("/api/import/xlsx",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({content_base64:b64})}); const j=await r.json(); if(!r.ok) throw Error(j.detail||"Import failed"); $("csv").value=j.csv_text; $("importStatus").textContent=` Imported ${j.row_count} rows from ${j.sheet}.`; previewData(); } catch(err){$("importStatus").textContent=" "+err.message;}
   } else { $("csv").value=await f.text(); $("importStatus").textContent=" CSV loaded."; previewData(); }
 });
 function parseCsvPreview(text) { const rows=[];let row=[],cell="",quoted=false;for(let i=0;i<text.length;i++){const c=text[i],n=text[i+1];if(c==='"'&&quoted&&n==='"'){cell+='"';i++;}else if(c==='"')quoted=!quoted;else if(c===","&&!quoted){row.push(cell);cell="";}else if((c==="\n"||c==="\r")&&!quoted){if(c==="\r"&&n==="\n")i++;row.push(cell);if(row.some(v=>v.trim()))rows.push(row);row=[];cell="";}else cell+=c;}row.push(cell);if(row.some(v=>v.trim()))rows.push(row);return rows;}
@@ -226,6 +299,7 @@ async function profile() {
   let j;
   try { j = await call("/profile", {csv_text: $("csv").value, use_ai: $("useAi").checked}, $("btnNext")); } catch (e) { return false; }
   cols = j.columns; cands = j.fd_suggestions.candidates; keyCands = j.key_candidates; const s = j.fd_suggestions.summary;
+  suggest1nfColumns();
   $("sum").innerHTML = `${j.row_count} rows, ${cols.length} columns. Suggestions by <b>${esc(j.fd_suggestions.ai_source)}</b>: `
     + `AI proposed ${s.proposed_by_ai}, <span class="bad">${s.contradicted_by_data} contradicted by your data</span>, ${s.rejected_invalid} rejected as invalid, ${s.supported_by_data} supported.`;
   $("fdTable").innerHTML = "<tr><th></th><th>Dependency</th><th>Source</th><th>Status</th><th>Evidence</th></tr>" + cands.map((c, i) => {
@@ -237,20 +311,37 @@ async function profile() {
   }).join("");
   $("keys").innerHTML = keyCands.map((k, i) => `<label><input type="radio" name="key" value="${i}" ${k.recommended ? "checked" : ""}> {${esc(k.columns.join(", "))}}</label><br>`).join("")
     + `<label><input type="radio" name="key" value="none" ${keyCands.length ? "" : "checked"}> none (decide later)</label>`
-    + `<div class="muted">Smallest column sets that are unique in your rows. The key lets the tool see that e.g. (StudentID, CourseID) &rarr; Grade.</div>`;
+    + `<div class="muted">Smallest column sets that are unique in your rows.</div>`;
+  renderManualFDs(); renderManualMVDs();
   return true;
 }
 
+function parseRuleSide(value) { return value.split(",").map(x => x.trim()).filter(Boolean); }
+function addManualFD() {
+  const lhs=parseRuleSide($("fdLhs").value), rhs=parseRuleSide($("fdRhs").value);
+  if(!lhs.length||!rhs.length||[...lhs,...rhs].some(x=>!cols.includes(x))||lhs.some(x=>rhs.includes(x))){$("err").textContent="Use existing column names; left and right sides must be different.";return;}
+  manualFds.push({lhs,rhs}); $("fdLhs").value=$("fdRhs").value=""; renderManualFDs();
+}
+function removeManualFD(i){manualFds.splice(i,1);renderManualFDs();}
+function renderManualFDs(){ $("manualFdList").innerHTML=manualFds.map((f,i)=>`<div class="rule-chip">${esc(fdText(f))}<button class="sec" onclick="removeManualFD(${i})">Remove</button></div>`).join("") || "<span class='muted'>No custom rules added.</span>"; }
+function addManualMVD(){
+  const lhs=parseRuleSide($("mvdLhs").value), rhs=parseRuleSide($("mvdRhs").value);
+  if(!lhs.length||!rhs.length||[...lhs,...rhs].some(x=>!cols.includes(x))||lhs.some(x=>rhs.includes(x))){$("err").textContent="Use existing column names; left and right sides must be different.";return;}
+  manualMvds.push({lhs,rhs}); $("mvdLhs").value=$("mvdRhs").value=""; renderManualMVDs();
+}
+function removeManualMVD(i){manualMvds.splice(i,1);renderManualMVDs();}
+function renderManualMVDs(){ $("manualMvdList").innerHTML=manualMvds.map((m,i)=>`<div class="rule-chip">${esc(m.lhs.join(", "))} ↠ ${esc(m.rhs.join(", "))}<button class="sec" onclick="removeManualMVD(${i})">Remove</button></div>`).join("") || "<span class='muted'>No custom multi-value rules added.</span>"; }
 const picked = () => {
   const out = cands.filter((c, i) => $("fd" + i) && $("fd" + i).checked).map(c => ({lhs: c.lhs, rhs: c.rhs}));
+  manualFds.forEach(f=>out.push(f));
   const sel = document.querySelector("input[name=key]:checked");
   if (sel && sel.value !== "none") { const k = keyCands[+sel.value].columns, rest = cols.filter(c => !k.includes(c)); if (rest.length) out.push({lhs: k, rhs: rest}); }
   return out;
 };
 
 async function renderEr(el, mermaidText) {
-  try { const {svg} = await mermaid.render("er" + (++mermaidN), mermaidText); el.innerHTML = svg; }
-  catch (e) { el.innerHTML = "<div class='warn'>Diagram could not be drawn; Mermaid source:</div><pre>" + esc(mermaidText) + "</pre>"; }
+  try { if (typeof mermaid === "undefined") throw new Error("Mermaid library not loaded"); const {svg} = await mermaid.render("er" + (++mermaidN), mermaidText); el.innerHTML = svg; }
+  catch (e) { el.innerHTML = "<div class='warn'>Diagram could not be drawn (needs internet for the Mermaid library); diagram source:</div><pre>" + esc(mermaidText) + "</pre>"; }
 }
 function relTables(er) {
   return er.entities.map(e => `<div><b>${esc(e.name)}</b> (${e.attributes.map(a => (a.pk ? "<u>" + esc(a.name) + "</u>" : esc(a.name)) + (a.fk ? "*" : "")).join(", ")})</div>`).join("")
@@ -265,18 +356,35 @@ function reconHtml(r) {
 
 /* ---------- step 2 -> 3..5 ---------- */
 async function analyze() {
+  $("nf1Result").style.display = "none";
+  window.last1nfCsv = null;
   currentFds = picked(); whatChanges = [];
   let j;
-  try { j = await call("/analyze", {csv_text: $("csv").value, fds: currentFds, target: $("target").value, use_ai: $("useAi").checked, dialect: $("dialect").value}, $("btnNext")); } catch (e) { return false; }
-  const a = j.analysis; lastExport = {relations: j.relations, names: j.table_names.names}; $("zipMsg").innerHTML = "";
-  $("summary").innerHTML = `Normal form: <b>${a.normal_form}</b>. Candidate key(s): ${a.candidate_keys.map(k => "{" + esc(k.join(", ")) + "}").join(" or ")}. Minimal cover: ${a.minimal_cover.map(esc).join("; ") || "none"}`;
+  try { j = await call("/analyze", {csv_text: $("csv").value, fds: currentFds, target: $("target").value,
+    repeating_columns: parseRuleSide($("nf1Columns") ? $("nf1Columns").value : ""),
+    value_delimiter: $("nf1Delimiter") ? $("nf1Delimiter").value : "|",
+    use_ai: $("useAi").checked, dialect: $("dialect").value}, $("btnNext")); } catch (e) { $("err").scrollIntoView({behavior:"smooth",block:"center"}); return false; }
+  const a = j.analysis; lastExport = {relations: j.relations, names: j.table_names.names}; $("verifyRelations").value = JSON.stringify(j.relations, null, 2); historyRender(); $("zipMsg").innerHTML = "";
+  const nfStatus = j.already_satisfies_target
+    ? `<span class="ok"><b>✓ Already in ${esc(j.target)} — no decomposition needed.</b></span>`
+    : `<span class="ok"><b>Normalized to ${esc(j.target)}.</b></span>`;
+  $("summary").innerHTML = `${nfStatus}<br>Requested level: <b>${esc(j.target)}</b> · Detected normal form: <b>${esc(j.detected_normal_form || a.normal_form)}</b>. Candidate key(s): ${a.candidate_keys.map(k => "{" + esc(k.join(", ")) + "}").join(" or ")}. Minimal cover: ${a.minimal_cover.map(esc).join("; ") || "none"}`;
   $("viol").innerHTML = a.violations.length ? a.violations.map(v => `<div><b>${esc(v.fd)}</b><br><span class="muted">${esc(v.type)}, breaks ${v.breaks}</span></div>`).join("") : "<span class='ok'>No violations.</span>";
   $("tables").innerHTML = relTables(j.er) + `<div class="muted" style="margin-top:6px">Names by: ${esc(j.table_names.source)}</div>`;
   $("recon").innerHTML = reconHtml(j.reconstruction);
+  $("nf1Result").style.display = j.target === "1NF" && j.normalized_csv ? "block" : "none";
+  if(j.target === "1NF" && j.normalized_csv){
+    window.last1nfCsv = j.normalized_csv;
+    $("nf1Summary").textContent = `Expanded to ${j.normalized_row_count} rows. ${j.normalization_steps.join(" ")}`;
+    const preview=parseCsvPreview(j.normalized_csv), headers=preview[0]||[];
+    $("nf1Table").innerHTML = `<div class="muted">Preview · ${Math.min(8,preview.length-1)} rows shown</div><table><thead><tr>${headers.map(x=>`<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${preview.slice(1,9).map(r=>`<tr>${headers.map((_,i)=>`<td>${esc(r[i]||"")}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    $("csv").value=j.normalized_csv; previewData();
+  } else { $("nf1Result").style.display="none"; }
   await renderEr($("er"), j.mermaid); $("ddl").textContent = j.ddl;
   const x = j.explanation; $("exSrc").textContent = x.source === "llm" ? "AI: " + (x.model || "") : "template (no AI key)"; $("exSrc").className = "badge " + (x.source === "llm" ? "ok" : "warn");
   $("exMain").innerHTML = `<p>${esc(x.summary)}</p>` + x.violations.map(v => `<p><b>${esc(v.fd)}</b><br>${esc(v.explanation)}<br><span class="muted">${esc(v.example || "")}</span></p>`).join("");
-  $("exSteps").innerHTML = "<ol>" + x.decomposition.map(s => `<li>${esc(s)}</li>`).join("") + "</ol>";
+  const shownSteps = (j.normalization_steps && j.normalization_steps.length) ? j.normalization_steps : x.decomposition;
+  $("exSteps").innerHTML = "<ol>" + shownSteps.map(s => `<li>${esc(s)}</li>`).join("") + "</ol>";
   $("exViva").innerHTML = "<ul>" + x.viva_questions.map(q => `<li>${esc(q)}</li>`).join("") + "</ul>";
   exTab("Main");
   mvdCands = j.mvd_candidates || [];
@@ -306,11 +414,11 @@ async function downloadZip() {
 
 /* ---------- step 6 ---------- */
 async function run4nf() {
-  const mv = mvdCands.filter((m, i) => $("mvd" + i).checked).map(m => ({lhs: m.lhs, rhs: m.rhs}));
+  const mv = mvdCands.filter((m, i) => $("mvd" + i).checked).map(m => ({lhs: m.lhs, rhs: m.rhs})).concat(manualMvds);
   let j;
   try { j = await call("/4nf", {csv_text: $("csv").value, fds: currentFds, mvds: mv, use_ai: $("useAi").checked, dialect: $("dialect").value}, $("btn4nf")); } catch (e) { return; }
-  $("r4nf").innerHTML = "<h3>Violations</h3>" + (j.violations_before.map(v => `<div>${esc(v.kind)}: ${esc(v.lhs.join(", "))} ${v.kind === "MVD" ? "\u21A0" : "\u2192"} ${esc(v.rhs.join(", "))}</div>`).join("") || "none")
-    + "<h3>Steps</h3><ol>" + j.steps.map(s => `<li>${esc(s)}</li>`).join("") + "</ol><div class='row'><div><h3>Tables</h3>" + relTables(j.er) + "<h3>Proof on your data</h3>" + reconHtml(j.reconstruction) + "</div><div id='er4'></div></div>";
+  $("r4nf").innerHTML = "<h3>What we separated</h3>" + (j.violations_before.map(v => `<div>${esc(v.kind)}: ${esc(v.lhs.join(", "))} ${v.kind === "MVD" ? "\u21A0" : "\u2192"} ${esc(v.rhs.join(", "))}</div>`).join("") || "none")
+    + "<details class=\"feature-panel\"><summary>Why these tables were created</summary><ol>" + j.steps.map(s => `<li>${esc(s)}</li>`).join("") + "</ol></details><div class='row'><div><h3>Your 4NF tables</h3>" + relTables(j.er) + "<h3>Proof on your data</h3>" + reconHtml(j.reconstruction) + "</div><div id='er4'></div></div>";
   await renderEr($("er4"), j.mermaid);
 }
 
@@ -334,6 +442,39 @@ async function runWhatIf() {
 }
 
 
+function verificationBody(relations) {
+  return {attributes: cols, fds: currentFds, relations, csv_text: $("csv").value};
+}
+function historyRender() {
+  const h = JSON.parse(localStorage.getItem("an_verify_history") || "[]");
+  $("verifyHistory").innerHTML = h.length ? h.slice(0,8).map(x => `<div>${esc(x.when)} · <b>${x.passed ? "PASS" : "CHECK"}</b> · ${esc(x.summary)}</div>`).join("") : "No verification runs yet.";
+}
+async function runVerification() {
+  let relations;
+  try { relations = JSON.parse($("verifyRelations").value); if (!Array.isArray(relations)) throw Error("Relations must be a JSON array."); }
+  catch(e) { $("verifyOutput").innerHTML = `<div class="bad">Invalid relation JSON: ${esc(e.message)}</div>`; return; }
+  let j; try { j = await call("/verify", verificationBody(relations)); } catch(e) { return; }
+  const c = j.checks;
+  const item = (name, ok, detail) => `<div class="feature-panel"><b class="${ok ? "ok" : "bad"}">${ok ? "PASS" : "REVIEW"} · ${esc(name)}</b><div>${detail}</div></div>`;
+  $("verifyOutput").innerHTML = `<h3>${j.passed ? "All theoretical checks passed" : "Verification found issues"}</h3>`
+    + item("Attribute coverage", c.attribute_coverage.passed, c.attribute_coverage.passed ? "Every attribute is represented." : "Missing: " + esc(c.attribute_coverage.uncovered_attributes.join(", ")))
+    + item("Lossless join (chase proof)", c.lossless_join_chase.passed, esc(c.lossless_join_chase.description))
+    + item("Dependency preservation", c.dependency_preservation.passed, c.dependency_preservation.passed ? "All selected FDs follow from projected dependencies." : "Not preserved: " + esc(c.dependency_preservation.lost_dependencies.map(f => f.lhs.join(",") + " → " + f.rhs.join(",")).join("; ")))
+    + `<h3>Normal form per relation</h3>` + c.table_normal_forms.map(t => `<div>${esc(t.relation.join(", "))}: <b>${esc(t.normal_form)}</b> · keys: ${t.candidate_keys.map(k=>"{"+esc(k.join(", "))+"}").join(" ") || "not found"}</div>`).join("")
+    + (c.sample_data_reconstruction ? `<h3>Empirical sample-data reconstruction</h3>${reconHtml(c.sample_data_reconstruction)}` : "")
+    + `<p class="muted">${esc(j.summary.warning)}</p>`;
+  const h = JSON.parse(localStorage.getItem("an_verify_history") || "[]");
+  h.unshift({when:new Date().toLocaleString(), passed:j.passed, summary:`${j.summary.relations_checked} relations · ${j.summary.projected_fd_count} projected FDs`});
+  localStorage.setItem("an_verify_history", JSON.stringify(h.slice(0,20))); historyRender();
+}
+async function runAnomalyAudit() {
+  let j; try { j = await call("/anomalies", {csv_text:$ ("csv").value, fds:currentFds}); } catch(e) { return; }
+  $("anomalyOutput").innerHTML = `<h3>Anomaly indicators · ${j.row_count} rows</h3>`
+    + (j.findings.length ? j.findings.map(f => `<div class="feature-panel"><b>${esc(f.dependency.lhs.join(", "))} → ${esc(f.dependency.rhs.join(", "))}</b><div>${esc(f.risk)}</div><div class="muted">${esc(f.evidence)}</div>${f.counterexamples ? `<pre>${esc(JSON.stringify(f.counterexamples,null,2))}</pre>` : ""}</div>`).join("") : "No anomaly indicators found for the selected dependencies.")
+    + `<p class="muted">${esc(j.note)}</p>`;
+}
+
+
 function openAccount(){ $("accountPanel").style.display="block"; loadWorkspaces(); }
 function closeAccount(){ $("accountPanel").style.display="none"; }
 function authToken(){return localStorage.getItem("an_token")||"";}
@@ -354,7 +495,7 @@ async function gateAuth(kind){
  localStorage.setItem("an_token",j.token);localStorage.setItem("an_email",j.user.email);document.body.classList.add("authenticated");$("gateStatus").textContent="";$("authStatus").textContent="Signed in as "+j.user.email;loadWorkspaces();show(1);
  }catch(e){$("gateStatus").textContent=e.message;}
 }
-function signOut(){localStorage.removeItem("an_token");localStorage.removeItem("an_email");document.body.classList.remove("authenticated");$("authStatus").textContent="Signed out";$("workspaceList").textContent="Sign in to see saved workspaces.";$("gateStatus").textContent="You have signed out.";}
+function signOut(){localStorage.removeItem("an_token");localStorage.removeItem("an_email");document.body.classList.remove("authenticated");$("authStatus").textContent="Signed out";$("workspaceList").textContent="Sign in to see saved workspaces.";}
 async function loadWorkspaces(){
  if(!authToken()){$("workspaceList").textContent="Sign in to see saved workspaces.";return;}
  try{const r=await fetch("/api/workspaces",{headers:{authorization:"Bearer "+authToken()}});const j=await r.json();if(!r.ok)throw Error(j.detail||"Could not load workspaces");
@@ -378,20 +519,23 @@ async function testDb(){
  try{const r=await fetch("/api/db/test",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+authToken()},body:JSON.stringify(cfg)});const j=await r.json();if(!r.ok)throw Error(j.detail||"Connection failed");$("dbStatus").textContent=" Connected: "+j.version;}catch(e){$("dbStatus").textContent=" "+e.message;}
 }
 async function askCopilot(){
- if(!authToken()){$("copilotAnswer").textContent="Sign in to use the copilot.";return;}
- const question=$("copilotQuestion").value.trim();if(!question)return;
- $("copilotAnswer").textContent="Reviewing…";
- try{const r=await fetch("/api/copilot",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+authToken()},body:JSON.stringify({question,csv_text:$("csv").value,context:{normalForm:$("summary").textContent}})});const j=await r.json();if(!r.ok)throw Error(j.detail||"Copilot request failed");$("copilotAnswer").textContent=j.answer+(j.actions.length?"\\n\\nSuggested validated actions:\\n"+j.actions.map(a=>"• "+a.label+" (confirmation required)").join("\\n"):"")+"\\n\\n"+j.note;}catch(e){$("copilotAnswer").textContent=e.message;}
+ const question=$("copilotQuestion").value.trim();
+ if(!question){$("copilotAnswer").textContent="Type a question first.";return;}
+ $("copilotAnswer").textContent="Reviewing your project…";
+ try{
+   const r=await fetch("/api/copilot",{method:"POST",headers:{"content-type":"application/json"},
+     body:JSON.stringify({question,csv_text:$("csv").value,context:{normalForm:$("summary").textContent,selectedDependencies:picked(),target:$("target").value,columns:cols}})});
+   const j=await r.json();if(!r.ok)throw Error(j.detail||"Copilot request failed");
+   $("copilotAnswer").textContent=j.answer+(j.actions.length?"\n\nSuggested next steps:\n"+j.actions.map(a=>"• "+a.label).join("\n"):"")+"\n\n"+j.note;
+   const badge=$("exSrc"); if(badge && j.source) badge.textContent=j.source==="llm"?"AI explanation":"Dataset-aware offline assistant";
+ }catch(e){$("copilotAnswer").textContent="Copilot error: "+e.message;}
 }
 
-mermaid.initialize({startOnLoad: false, theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default"});
-// Always begin at the dedicated login screen on a fresh page load.
-// The account itself and saved workspaces remain in the backend; only the local session token is cleared.
-localStorage.removeItem("an_token");
-localStorage.removeItem("an_email");
-document.body.classList.remove("authenticated");
+try { if (typeof mermaid !== "undefined") mermaid.initialize({startOnLoad: false, theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "default"}); } catch (e) { console.warn("Mermaid unavailable:", e); }
+// Core normalization is available without an account. Sign-in is optional for saved workspaces / XLSX import.
+if (authToken()) { document.body.classList.add("authenticated"); $("authStatus").textContent="Signed in as "+(localStorage.getItem("an_email")||""); }
 $("err").textContent = "";
-show(1);
+show(1); toggle1nfOptions();
 </script>
 </body>
 </html>

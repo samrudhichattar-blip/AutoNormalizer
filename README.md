@@ -1,91 +1,170 @@
-# AutoNormalizer Plus: ER diagram, 4NF, what-if, AI layer
+# AutoNormalizer
 
-Drop-in modules for AutoNormalizer. Pure-Python engine + one FastAPI router + a demo page. 49 tests.
+**AutoNormalizer** is a local web-based DBMS learning and schema-design tool. It takes a CSV dataset, helps users inspect data quality and functional dependencies, calculates candidate keys, performs relational normalization, verifies decompositions, and exports normalized tables and SQL.
 
-**Idea:** messy table in, verified normalized design out. AI proposes and explains; the data and the formal engine verify.
+The core normalization engine is deterministic Python. The Copilot has an **offline, dataset-aware mode** and can optionally use a server-configured AI provider for natural-language explanations. AI is not required for profiling, normalization, or verification.
 
-## Pages (Back / Next wizard, no long scrolling)
-1 Data, 2 Dependencies and key, 3 Result and proof, 4 ER diagram + SQL + ZIP download, 5 Explanation (what is wrong / how fixed / viva), 6 4NF, 7 What-if.
-Click a numbered step at the top to jump to any step already reached.
+## Features
 
-## Run the demo
-Windows shortcut: double-click `run_demo.bat` (creates `.venv`, installs packages, opens the browser). Or manually:
-```bash
-pip install -r requirements.txt
-python -m pytest backend -q                                # 49 tests
-uvicorn backend.api.demo_app:app --reload                  # open http://127.0.0.1:8000
-```
-Optional real AI (key stays on the server, never in the browser):
-```bash
-set ANTHROPIC_API_KEY=your_key          # Windows  (Mac/Linux: export ...)
-set LLM_MODEL=claude-sonnet-5-5         # optional, change if your account uses another model
-```
-Without a key every AI feature falls back to templates/heuristics and says so ("template (no AI key)").
+- **CSV profiling:** row and column counts, data types, empty cells, duplicate rows, and data preview.
+- **Functional dependencies:** evidence-based FD suggestions, conflict examples, and manual FD entry/review.
+- **Candidate keys:** attribute-closure-based key analysis.
+- **Normalization:** guided 1NF, 2NF, 3NF, and BCNF workflows; 4NF is a separate workflow based on multivalued dependencies (MVDs).
+- **Smart normal-form status:** identifies when a relation already satisfies the selected target so it is not decomposed unnecessarily.
+- **Verification:** attribute coverage, lossless-join checking, dependency preservation, candidate-key and normal-form checks, plus empirical reconstruction against the uploaded rows.
+- **Schema output:** ER information, SQL DDL, normalized CSV tables, and ZIP export.
+- **What-if analysis:** compare schema results after adding/removing dependencies or attributes.
+- **Dataset-aware Offline Copilot:** explains selected FDs, candidate keys, detected violations, decomposition steps, lossless-join results, and dependency-preservation results using the deterministic engine.
+- **Optional AI explanations:** generated wording is available when a provider key is configured; the core DBMS workflow remains independent of AI.
 
-## Sample files (in `sample_data/`, upload with "Choose File")
-| File | Shows |
+## Tech stack
+
+| Layer | Technology |
 |---|---|
-| `college_enrollments.csv` | 40 rows, one flat sheet. Result: Students, Courses, Faculties, Enrollment with foreign keys, lossless proof |
-| `online_orders_with_typo.csv` | 38 rows with ONE deliberate typo (`vikram singh`). `CustomerID -> CustomerName` shows as *approximate* with the conflicting rows. Tick it and the tool reports "Not lossless on your data" instead of hiding the problem |
-| `course_teacher_book.csv` | Already BCNF but not 4NF. The tool finds `Course ->> Teacher \| Book` and splits it, lossless |
+| Frontend | HTML, CSS, JavaScript |
+| Backend | Python, FastAPI |
+| Data input/output | CSV, XLSX import, SQL export |
+| Local persistence | SQLite for optional accounts/workspaces |
+| Testing | pytest |
+| Optional language model | Server-side Anthropic API integration |
 
-## What was added
-| Feature | Module | What it does |
-|---|---|---|
-| ER diagram | `engine/er_diagram.py` | entities with PK / FK / unique, relationships with cardinality, Mermaid text, DDL with foreign keys |
-| MVD + 4NF | `engine/mvd_engine.py` | check/discover MVDs in data (cross-product test), 4NF violation detection, 4NF decomposition |
-| What-if | `engine/whatif.py` | add/remove FD or attribute on a copy; before/after keys, normal form, violations, decompositions |
-| Data evidence | `engine/data_tools.py` | FD check with counterexamples, FD discovery (levelwise, minimal), reconstruction proof (join the new tables back and compare with the original rows) |
-| SQL export | `engine/export.py`, `engine/er_diagram.py` | ZIP with one CSV per table + `schema.sql` (CREATE, INSERT, foreign keys) in PostgreSQL, MySQL or Oracle dialect. Refuses to export if your data contradicts a primary key |
-| AI layer | `ai/` | suggest FDs (verified against data), name tables (validated), explain findings (only engine-found violations allowed) |
+## Run on Windows
 
-## Plug into your existing FastAPI app
-```python
-from backend.api.plus_routes import router as plus_router
-app.include_router(plus_router)
+### Option 1: one-click launch
+
+1. Download or clone this repository.
+2. Open the `AutoNormalizer` folder.
+3. Double-click `run_demo.bat`.
+4. Open `http://127.0.0.1:8000` if it does not open automatically.
+
+The first launch creates `.venv` and installs the Python requirements.
+
+### Option 2: run manually
+
+Use PowerShell from the repository root:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m uvicorn backend.api.demo_app:app --reload
 ```
-| Endpoint | Input | Output |
-|---|---|---|
-| `POST /plus/profile` | `csv_text` | columns, types, FD candidates with evidence (supported / approximate / contradicted / trivial) |
-| `POST /plus/analyze` | FDs + `csv_text` (or attributes) | normal form, keys, violations, decomposition, table names, ER (entities, relationships, Mermaid), DDL, reconstruction proof, explanation, MVD candidates |
-| `POST /plus/4nf` | MVDs (+ FDs, data) | 4NF violations, steps, tables, ER, reconstruction proof |
-| `POST /plus/whatif` | attributes, FDs, `changes` | before, after, diff with plain summary lines |
-| `POST /plus/export` | `csv_text`, `relations` + `names` (from `/analyze`), `dialect` | ZIP download, or 409 with the conflicting rows |
-| `POST /plus/er` | relations + FDs | ER JSON, Mermaid, DDL |
 
-Change format for what-if: `{"op": "add_fd"|"remove_fd", "lhs": [...], "rhs": [...]}` or `{"op": "add_attribute"|"remove_attribute", "name": "..."}`.
-In React: render `mermaid` with the `mermaid` npm package, or build a React Flow graph from `er.entities` / `er.relationships`.
+Then visit `http://127.0.0.1:8000`.
 
-## Design rules (say these in the viva)
-- AI never decides correctness. Every AI-proposed FD is checked against the rows; every AI explanation is restricted to violations the engine found; AI table names must pass validation.
-- A dependency found in data is a hypothesis, not a business rule. The user accepts or rejects each one.
-- Lossless join is demonstrated on the real data, not only proved on paper.
-- Removing an FD can make a schema worse (the key grows); the what-if shows this.
+### Run tests
 
-## What was verified by running it
-- **PostgreSQL 16:** `schema.sql` loaded, the 4 tables joined back gave all 40 original rows with 0 missing and 0 extra rows against the original CSV, and foreign keys rejected a bad row.
-- **MySQL (MariaDB 10.11):** same result (40 / 40, 0 missing, 0 extra), foreign keys enforced.
-- **Oracle: NOT tested** (no Oracle server available). The script uses `VARCHAR2`, `NUMBER`, unquoted identifiers, one INSERT per row and `COMMIT;`. Try it in your lab and report any error.
+```powershell
+python -m pytest backend/tests -q
+```
 
-## Honest limits
-- Real LLM calls were not run (no key in the build environment). Request building and response parsing are tested with a mocked HTTP transport.
-- The demo page was not opened in a browser by me. Its JavaScript passes a syntax check and the generated ER text parses with the real Mermaid library.
-- MVD support works on declared or data-discovered MVDs (plus complements and FDs). It does not compute a full dependency basis.
-- FD discovery is exact/approximate, left side up to 2 columns, capped at 20,000 rows and 30 columns. Not a replacement for TANE/HyFD at scale.
-- Offline table names are rough when columns are abbreviations (`sid` becomes `Sids`); the AI names are better.
-- Export covers the 3NF/BCNF result shown on the page, not the 4NF result.
-- Data cleaning is out of scope: conflicting rows are shown as evidence, never silently changed.
+## Quick workflow
 
+1. Upload a CSV file or choose a sample dataset.
+2. Review the profile: columns, rows, missing values, and duplicates.
+3. Open **Rules** and review the suggested functional dependencies. Confirm only dependencies that are true business rules; add missing dependencies manually.
+4. Review candidate keys and attribute closures.
+5. Choose the target normal form (1NF, 2NF, 3NF, or BCNF) and run normalization.
+6. If the relation already satisfies the selected target, the application should report that no decomposition is needed.
+7. Open **Verify** to inspect schema-level checks and empirical reconstruction.
+8. Use **Schema & SQL** to inspect ER information and generated SQL, then export normalized tables.
+9. Use **4NF** separately when independent multivalued dependencies exist. Review or enter the MVDs before decomposition.
+10. Ask the **AI Helper** questions about the current dataset and selected rules.
 
-## Product status and safety notes
-This is a standalone AutoNormalizer Plus prototype based on the uploaded code. It includes CSV profiling, data-backed FD suggestions, 3NF/BCNF and 4NF workflows, ER/DDL generation, what-if analysis, reconstruction checks, and optional server-side AI integration. The uploaded backend test suite passes (49 tests).
+## Copilot: offline first, AI optional
 
-The included UI has been visually polished, but this package does **not** yet implement production user authentication, multi-user workspaces, live database connection management, or production-grade deployment/security. Do not upload confidential datasets into an untrusted environment. Review generated SQL before executing it. AI requires a configured provider key; without one, template/heuristic explanations are used.
+The Copilot's offline mode is available without an API key. It uses the current CSV, selected functional dependencies, and deterministic engine results to explain:
 
-The original uploaded project is not modified. This is a separate build folder/package.
+- selected functional dependencies and candidate keys;
+- 2NF partial-dependency violations;
+- 3NF transitive-dependency violations;
+- BCNF determinant violations;
+- generated 2NF / 3NF decompositions where supported by the engine;
+- lossless-join and dependency-preservation checks;
+- why a normal-form conclusion cannot be made if business-rule FDs have not been supplied.
 
-## Full-window workspace update
+A dependency observed in a finite CSV is evidence, not proof of a permanent business rule. Confirm the rules in the **Rules** step. The Copilot does not execute DDL or data-changing SQL.
 
-The browser UI now uses a full-window workspace layout instead of a constrained wizard card. Navigation tabs remain available so you can move between Data Workspace, Dependencies, Normalization, ER & SQL, AI Insights, 4NF Analysis, and What-if Lab. The data workspace adds a client-side CSV preview and quick counts for rows, columns, empty cells, and duplicate rows. These preview counts are informational; the backend remains the source of truth for dependency analysis and normalization proofs.
+### Optional Anthropic integration
 
-To use it on Windows, run `run_demo.bat` from this folder and open `http://127.0.0.1:8000`.
+To enable generated AI wording, configure the key in the server environment. Do not put secrets in frontend code or commit them.
+
+PowerShell (current terminal only):
+
+```powershell
+$env:ANTHROPIC_API_KEY = "your-key"
+python -m uvicorn backend.api.demo_app:app --reload
+```
+
+An optional model override can be supplied with `LLM_MODEL`. If no key is configured or the provider is unavailable, the Copilot falls back to offline guidance. Normalization and verification continue to work without AI.
+
+## Sample datasets
+
+The `sample_data/` folder includes:
+
+| File | Purpose |
+|---|---|
+| `college_enrollments.csv` | Enrollment-style dataset for FD and schema analysis |
+| `course_teacher_book.csv` | Example for independent multivalued facts / 4NF exploration |
+| `first_nf_repeating_values.csv` | Demonstrates repeating values that can be expanded for 1NF |
+| `online_orders_with_typo.csv` | Demonstrates an FD conflict caused by inconsistent data |
+
+For 2NF / 3NF / BCNF testing, enter and confirm the corresponding business-rule FDs in **Rules**. For 4NF, enter or confirm MVDs in the dedicated 4NF step.
+
+## API overview
+
+The FastAPI application exposes the main workflow under `/plus` and supporting features under `/api`.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /plus/profile` | Profile CSV and suggest functional dependencies |
+| `POST /plus/analyze` | Analyze dependencies, keys, normal forms, and decompositions |
+| `POST /plus/4nf` | Analyze and decompose using supplied MVDs |
+| `POST /plus/verify` | Verify schema coverage, losslessness, preservation, and normal forms |
+| `POST /plus/anomalies` | Return data-backed anomaly indicators |
+| `POST /plus/whatif` | Compare results after hypothetical schema changes |
+| `POST /plus/er` | Generate ER information and SQL DDL |
+| `POST /plus/export` | Export normalized CSV tables and SQL in a ZIP |
+| `POST /api/copilot` | Dataset-aware offline Copilot with optional AI wording |
+
+Interactive API documentation is available at `http://127.0.0.1:8000/docs` while the server is running.
+
+## Project structure
+
+```text
+AutoNormalizer/
+├── backend/
+│   ├── ai/          # Optional AI provider and explanation helpers
+│   ├── api/         # FastAPI routes and demo application
+│   ├── engine/      # FD, MVD, normalization, verification, ER and export logic
+│   └── tests/       # Automated backend tests
+├── frontend_demo/   # HTML, CSS and JavaScript interface
+├── sample_data/     # Example CSV datasets
+├── requirements.txt
+├── run_demo.bat
+├── .gitignore
+└── README.md
+```
+
+## Design principles and limitations
+
+- **The deterministic engine is the source of truth.** AI may explain findings but does not decide mathematical correctness.
+- **FDs and MVDs are business rules.** Data-based discovery can suggest dependencies, but users must confirm them.
+- **A finite sample cannot prove a universal dependency.** It can show counterexamples to a proposed FD, or provide evidence that it holds in the uploaded rows.
+- **1NF and CSV:** CSV cells are treated as atomic values unless the user explicitly identifies delimiter-separated repeating-value columns.
+- **4NF:** correct MVDs must be discovered or supplied; this workflow is separate from the FD-based 1NF–BCNF workflow.
+- **Lossless join and empirical reconstruction are different checks.** The former uses dependencies; the latter compares joins against the uploaded sample.
+- **Review generated SQL before executing it.** The application does not automatically run schema-changing SQL.
+- This is an educational/local prototype, not a production-hosted multi-tenant database service. Do not upload confidential data to an untrusted deployment.
+
+## Contributing
+
+1. Create a branch for your change.
+2. Keep normalization logic in `backend/engine/`; keep HTTP wiring in `backend/api/`.
+3. Add or update pytest tests for algorithmic changes.
+4. Run `python -m pytest backend/tests -q` before submitting a pull request.
+5. Never commit `.env` files, API keys, local databases, virtual environments, or uploaded private datasets.
+
+## License
+
+No license has been specified yet. Until a license is added, the repository should be treated as “all rights reserved” by default.

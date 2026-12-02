@@ -47,3 +47,40 @@ def test_er_endpoint():
 
 def test_demo_page_served():
     assert c.get("/").status_code in (200, 404)    # 404 only before the HTML file exists
+
+
+def test_independent_verification_chase_and_dependency_preservation():
+    attrs = ["A", "B", "C"]
+    fds = [{"lhs": ["A"], "rhs": ["B"]}, {"lhs": ["B"], "rhs": ["C"]}]
+    good = c.post("/plus/verify", json={"attributes": attrs, "fds": fds, "relations": [["A", "B"], ["B", "C"]]})
+    assert good.status_code == 200
+    body = good.json()
+    assert body["checks"]["attribute_coverage"]["passed"] is True
+    assert body["checks"]["lossless_join_chase"]["passed"] is True
+    assert body["checks"]["dependency_preservation"]["passed"] is True
+    bad = c.post("/plus/verify", json={"attributes": attrs, "fds": fds, "relations": [["A", "B"], ["A", "C"]]})
+    assert bad.status_code == 200
+    assert bad.json()["checks"]["dependency_preservation"]["passed"] is False
+
+
+def test_anomaly_audit_returns_row_evidence():
+    data = "dept,dept_name,employee\nD1,Sales,E1\nD1,Sales,E2\nD2,IT,E3\n"
+    r = c.post("/plus/anomalies", json={"csv_text": data, "fds": [{"lhs": ["dept"], "rhs": ["dept_name"]}]})
+    assert r.status_code == 200
+    assert r.json()["findings"]
+    assert r.json()["findings"][0]["status"] == "repeated_fact"
+
+
+def test_profile_does_not_wait_for_external_ai_even_when_ai_is_enabled():
+    class MustNotBeCalled:
+        def complete(self, *args, **kwargs):
+            raise AssertionError("Profile must not call an external AI client")
+
+    app.dependency_overrides[llm] = lambda: MustNotBeCalled()
+    try:
+        r = c.post("/plus/profile", json={"csv_text": ENROL, "use_ai": True})
+        assert r.status_code == 200, r.text
+        assert r.json()["row_count"] == 6
+        assert r.json()["fd_suggestions"]["ai_source"] in ("name-heuristic", "data")
+    finally:
+        app.dependency_overrides[llm] = lambda: OfflineClient()
