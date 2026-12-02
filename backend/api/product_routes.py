@@ -7,22 +7,88 @@ from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/api", tags=["accounts-workspaces"])
 DATA_DIR = Path(os.getenv("AUTONORMALIZER_DATA_DIR", str(Path.home()/".autonormalizer")))
-DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "autonormalizer.sqlite3"
 SECRET_PATH = DATA_DIR / "secret.key"
+DATABASE_URL = (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or os.getenv("AUTONORMALIZER_DATABASE_URL"))
+
+
+class _PostgresConnection:
+    """Small adapter so the existing route code can use SQLite-style ? params."""
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, sql, params=()):
+        return self.connection.execute(sql.replace("?", "%s"), params)
+
+    def commit(self):
+        self.connection.commit()
+
+    def close(self):
+        self.connection.close()
+
+
+def using_postgres():
+    return bool(DATABASE_URL)
+
 
 def db():
+    if using_postgres():
+        try:
+            import psycopg
+            from psycopg.rows import dict_row
+        except ImportError as exc:
+            raise RuntimeError("PostgreSQL storage requires psycopg[binary].") from exc
+        conn = psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
+        wrapped = _PostgresConnection(conn)
+        # Idempotent schema bootstrap. The checked-in SQL migration is also
+        # provided for operators who prefer to run migrations manually.
+        wrapped.execute("""CREATE TABLE IF NOT EXISTS users (
+            id BIGSERIAL PRIMARY KEY,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            salt TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
+        wrapped.execute("""CREATE TABLE IF NOT EXISTS workspaces (
+            id BIGSERIAL PRIMARY KEY,
+            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            data_json TEXT NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
+        wrapped.execute("CREATE INDEX IF NOT EXISTS idx_workspaces_user_updated ON workspaces(user_id, updated_at DESC)")
+        wrapped.commit()
+        return wrapped
+
+    # SQLite remains the simple local-development option. Vercel must never
+    # silently fall back to its ephemeral filesystem for persistent accounts.
+    if os.getenv("VERCEL") == "1":
+        raise RuntimeError("Persistent database is not configured. Add DATABASE_URL from a hosted PostgreSQL integration.")
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     c=sqlite3.connect(DB_PATH, timeout=10); c.row_factory=sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
-    c.execute("""CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,salt TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
-    c.execute("""CREATE TABLE IF NOT EXISTS workspaces(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,name TEXT NOT NULL,data_json TEXT NOT NULL,updated_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+    c.execute("CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,salt TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+    c.execute("CREATE TABLE IF NOT EXISTS workspaces(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,name TEXT NOT NULL,data_json TEXT NOT NULL,updated_at TEXT DEFAULT CURRENT_TIMESTAMP)")
     c.commit(); return c
+
+
 def secret():
+    # Set this to a long random value in Vercel so tokens remain valid across
+    # cold starts and deployment instances. Local development uses a file.
+    configured = os.getenv("AUTONORMALIZER_SECRET_KEY") or os.getenv("SECRET_KEY")
+    if configured:
+        if len(configured.encode("utf-8")) < 32:
+            raise RuntimeError("AUTONORMALIZER_SECRET_KEY must contain at least 32 characters.")
+        return configured.encode("utf-8")
+    if os.getenv("VERCEL") == "1":
+        raise RuntimeError("AUTONORMALIZER_SECRET_KEY is required in the Vercel environment.")
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     if not SECRET_PATH.exists():
         SECRET_PATH.write_bytes(secrets.token_bytes(32))
         try: SECRET_PATH.chmod(0o600)
         except OSError: pass
     return SECRET_PATH.read_bytes()
+
 def hashpw(password, salt=None):
     if not isinstance(password,str) or not 10 <= len(password) <= 256: raise HTTPException(400,"Password must be 10–256 characters.")
     salt=salt or secrets.token_bytes(16)
@@ -70,9 +136,18 @@ def signup(x:Auth):
     if len(email)>254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email): raise HTTPException(400,"Enter a valid email address.")
     ph,salt=hashpw(x.password); c=db()
     try:
-        cur=c.execute("INSERT INTO users(email,password_hash,salt) VALUES(?,?,?)",(email,ph,salt)); c.commit()
-        return {"token":token(cur.lastrowid),"user":{"id":cur.lastrowid,"email":email}}
-    except sqlite3.IntegrityError: raise HTTPException(409,"An account with this email already exists.")
+        if using_postgres():
+            cur=c.execute("INSERT INTO users(email,password_hash,salt) VALUES(?,?,?) RETURNING id",(email,ph,salt))
+            user_id=cur.fetchone()["id"]
+        else:
+            cur=c.execute("INSERT INTO users(email,password_hash,salt) VALUES(?,?,?)",(email,ph,salt))
+            user_id=cur.lastrowid
+        c.commit()
+        return {"token":token(user_id),"user":{"id":user_id,"email":email}}
+    except Exception as exc:
+        if isinstance(exc, sqlite3.IntegrityError) or getattr(exc, "sqlstate", None) == "23505":
+            raise HTTPException(409,"An account with this email already exists.")
+        raise
     finally: c.close()
 @router.post("/auth/login")
 def login(x:Auth):
@@ -84,22 +159,29 @@ def login(x:Auth):
     return {"token":token(row["id"]),"user":{"id":row["id"],"email":row["email"]}}
 @router.get("/auth/me")
 def me(authorization:Optional[str]=Header(None)):
-    uid=uid_from(authorization); c=db(); r=c.execute("SELECT id,email,created_at FROM users WHERE id=?",(uid,)).fetchone(); c.close()
+    uid=uid_from(authorization); c=db(); r=c.execute("SELECT id,email,CAST(created_at AS TEXT) AS created_at FROM users WHERE id=?",(uid,)).fetchone(); c.close()
     if not r: raise HTTPException(401,"Account not found.")
     return dict(r)
 @router.get("/workspaces")
 def list_workspaces(authorization:Optional[str]=Header(None)):
-    uid=uid_from(authorization); c=db(); rs=c.execute("SELECT id,name,updated_at FROM workspaces WHERE user_id=? ORDER BY updated_at DESC",(uid,)).fetchall(); c.close()
+    uid=uid_from(authorization); c=db(); rs=c.execute("SELECT id,name,CAST(updated_at AS TEXT) AS updated_at FROM workspaces WHERE user_id=? ORDER BY updated_at DESC",(uid,)).fetchall(); c.close()
     return {"workspaces":[dict(r) for r in rs]}
 @router.post("/workspaces")
 def save_workspace(x:Workspace,authorization:Optional[str]=Header(None)):
     uid=uid_from(authorization); payload=json.dumps(x.data)
     if len(payload)>2_000_000: raise HTTPException(413,"Workspace data exceeds 2 MB.")
-    c=db(); cur=c.execute("INSERT INTO workspaces(user_id,name,data_json) VALUES(?,?,?)",(uid,x.name.strip(),payload)); c.commit(); wid=cur.lastrowid; c.close()
+    c=db()
+    if using_postgres():
+        cur=c.execute("INSERT INTO workspaces(user_id,name,data_json) VALUES(?,?,?) RETURNING id",(uid,x.name.strip(),payload))
+        wid=cur.fetchone()["id"]
+    else:
+        cur=c.execute("INSERT INTO workspaces(user_id,name,data_json) VALUES(?,?,?)",(uid,x.name.strip(),payload))
+        wid=cur.lastrowid
+    c.commit(); c.close()
     return {"id":wid,"name":x.name.strip(),"saved":True}
 @router.get("/workspaces/{wid}")
 def get_workspace(wid:int,authorization:Optional[str]=Header(None)):
-    uid=uid_from(authorization); c=db(); r=c.execute("SELECT id,name,data_json,updated_at FROM workspaces WHERE id=? AND user_id=?",(wid,uid)).fetchone(); c.close()
+    uid=uid_from(authorization); c=db(); r=c.execute("SELECT id,name,data_json,CAST(updated_at AS TEXT) AS updated_at FROM workspaces WHERE id=? AND user_id=?",(wid,uid)).fetchone(); c.close()
     if not r: raise HTTPException(404,"Workspace not found.")
     return {"id":r["id"],"name":r["name"],"data":json.loads(r["data_json"]),"updated_at":r["updated_at"]}
 @router.put("/workspaces/{wid}")

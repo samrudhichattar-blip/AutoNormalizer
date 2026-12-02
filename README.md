@@ -24,7 +24,7 @@ The core normalization engine is deterministic Python. The Copilot has an **offl
 | Frontend | HTML, CSS, JavaScript |
 | Backend | Python, FastAPI |
 | Data input/output | CSV, XLSX import, SQL export |
-| Local persistence | SQLite for optional accounts/workspaces |
+| Local persistence | SQLite for local development; PostgreSQL for hosted accounts/workspaces |
 | Testing | pytest |
 | Optional language model | Server-side Anthropic API integration |
 
@@ -57,6 +57,52 @@ Then visit `http://127.0.0.1:8000`.
 ```powershell
 python -m pytest backend/tests -q
 ```
+
+## Deploy to Vercel (persistent accounts and workspaces)
+
+The repository includes a root `app.py` entry point and `vercel.json` for the Vercel Python/FastAPI runtime. The frontend is served by FastAPI from `frontend_demo/index.html`; API calls use same-origin `/api` and `/plus` paths.
+
+### 1. Create a hosted PostgreSQL database
+
+In the Vercel project, open **Storage / Marketplace** and add a PostgreSQL provider such as Neon or Supabase. Copy the provider's connection string and make it available to the project as `DATABASE_URL` (use a pooled connection string if the provider offers one).
+
+### 2. Add Vercel environment variables
+
+Add these for **Production**, and for Preview too if you want preview deployments to support accounts:
+
+- `DATABASE_URL`: PostgreSQL connection string from the provider.
+- `AUTONORMALIZER_SECRET_KEY`: a random secret of at least 32 characters. Generate one locally with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+
+Do not commit the real database URL or secret. The secret must remain stable across deployments; changing it invalidates existing login tokens, but does not delete accounts or saved workspaces.
+
+### 3. Database migration
+
+The idempotent PostgreSQL schema is in `backend/migrations/001_postgres_auth_workspaces.sql`. Run it once in the provider's SQL editor if you prefer a manual migration. The application also bootstraps these same tables and index on first database use, so a separate migration command is not required for a fresh database.
+
+The migration creates:
+
+- `users`: unique email, scrypt password hash and salt, creation timestamp.
+- `workspaces`: user-owned JSON workspace data, cascade deletion, update timestamp.
+- `idx_workspaces_user_updated`: index for a user's recent workspaces.
+
+### 4. Import and deploy
+
+- Import this repository from GitHub with **Root Directory** set to `./` (repository root).
+- Select the **FastAPI** framework preset.
+- Leave build/install/output settings at their detected defaults.
+- Add the two environment variables above, then deploy.
+
+The app exposes `/` for the frontend and `/docs` for API documentation. Signup, login, and saved workspaces use PostgreSQL whenever `DATABASE_URL` (or `POSTGRES_URL`) is present. On Vercel, the app intentionally refuses to fall back to SQLite because function filesystems are not persistent. Local development continues to use SQLite automatically.
+
+### 5. Verify after deployment
+
+1. Open `/` and confirm the interface loads.
+2. Open `/docs` and confirm FastAPI documentation loads.
+3. Sign up with a test account, sign out, and sign in again.
+4. Save a workspace, refresh the page, and confirm it remains listed and can be reopened.
+5. Check `/api/auth/me` with a Bearer token to confirm the account session works.
+
+**Important:** Use a hosted PostgreSQL provider for persistence. Vercel Function local storage is read-only except for temporary `/tmp`, so SQLite is only suitable for local development, not persistent hosted accounts.
 
 ## Quick workflow
 
@@ -133,10 +179,13 @@ Interactive API documentation is available at `http://127.0.0.1:8000/docs` while
 
 ```text
 AutoNormalizer/
+├── app.py            # Vercel FastAPI entry point
+├── vercel.json       # Function duration configuration
 ├── backend/
 │   ├── ai/          # Optional AI provider and explanation helpers
 │   ├── api/         # FastAPI routes and demo application
 │   ├── engine/      # FD, MVD, normalization, verification, ER and export logic
+│   ├── migrations/  # PostgreSQL schema migrations
 │   └── tests/       # Automated backend tests
 ├── frontend_demo/   # HTML, CSS and JavaScript interface
 ├── sample_data/     # Example CSV datasets
